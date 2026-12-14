@@ -1,30 +1,39 @@
-import { afterAll, describe, expect, it } from "vitest";
-import { rm } from "fs/promises";
-import path from "path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { randomUUID } from "crypto";
+import { Pool } from "pg";
 import { createTicket, listTickets, updateTicket } from "./store";
 import { completeDraftFixture } from "./test-fixtures";
 
-const dataFile = path.join(process.cwd(), ".data");
+const sessionId = `store-test-${randomUUID()}`;
+const keys = ["create", "duplicate", "status"].map((key) => `${sessionId}-${key}`);
+let cleanupPool: Pool;
 
-afterAll(async () => {
-  await rm(dataFile, { recursive: true, force: true });
-});
+describe.skipIf(!process.env.DATABASE_URL)("Neon ticket persistence", () => {
+  beforeAll(() => {
+    cleanupPool = new Pool({ connectionString: process.env.DATABASE_URL });
+  });
 
-describe("ticket persistence", () => {
-  it("creates and retrieves a ticket", async () => {
-    const ticket = await createTicket(completeDraftFixture(), "session-store-test", "store-test-unique");
+  afterAll(async () => {
+    if (cleanupPool) {
+      await cleanupPool.query("DELETE FROM manavoice_tickets WHERE session_id = $1", [sessionId]).catch(() => undefined);
+      await cleanupPool.end();
+    }
+  });
+
+  it("creates and retrieves a persisted ticket", async () => {
+    const ticket = await createTicket(completeDraftFixture(), sessionId, keys[0]);
     expect(ticket.ticketId).toMatch(/^MV-/);
     expect((await listTickets()).some((item) => item.ticketId === ticket.ticketId)).toBe(true);
   });
 
-  it("prevents duplicate persisted submissions", async () => {
-    const first = await createTicket(completeDraftFixture(), "session-store-test", "store-test-duplicate");
-    const second = await createTicket(completeDraftFixture(), "session-store-test", "store-test-duplicate");
+  it("prevents duplicate submissions using the database unique key", async () => {
+    const first = await createTicket(completeDraftFixture(), sessionId, keys[1]);
+    const second = await createTicket(completeDraftFixture(), sessionId, keys[1]);
     expect(second.ticketId).toBe(first.ticketId);
   });
 
-  it("updates an existing ticket status", async () => {
-    const ticket = await createTicket(completeDraftFixture(), "session-store-test", "store-test-status");
+  it("updates ticket status in the database", async () => {
+    const ticket = await createTicket(completeDraftFixture(), sessionId, keys[2]);
     const updated = await updateTicket(ticket.ticketId, "accepted");
     expect(updated?.ticketStatus).toBe("accepted");
   });

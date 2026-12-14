@@ -15,13 +15,17 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 - Chrome/Edge Web Speech recognition applies the selected language code to recognition and SpeechSynthesis.
 - The app uses explicit review and server-issued confirmation tokens bound to the exact reviewed draft.
 - Confirmation expires after 10 minutes and is consumed after one successful ticket creation.
-- Local JSON persistence survives application restarts locally.
-- Automated logic/persistence tests: 17 passed.
+- Neon PostgreSQL persistence with a non-destructive `CREATE TABLE IF NOT EXISTS` schema.
+- Dashboard ticket reads and status updates require `DASHBOARD_PASSWORD`; unset configuration fails closed.
+- Deterministic conversation and existing confirmation validation are retained.
+- Tests: 17/17 passed, including live Neon create/read/update/idempotency checks.
+- ESLint and production build passed.
+- Dashboard API returned HTTP 401 without password and retrieved data with password.
 - Real microphone and real-user tests remain PENDING.
 
 ## Deployment status
 
-Deployment is BLOCKED pending usable `DATABASE_URL` and Vercel credentials in this environment. The available Gemini key is not used by the current application and was removed from environment files. Local JSON persistence is verified only for local development.
+Vercel deployment is PENDING: CLI/authentication is unavailable. No live URL is verified.
 
 ## Run locally
 
@@ -43,18 +47,21 @@ npm run build
 
 ## Architecture
 
-Microphone -> browser speech recognition -> conversation state -> preview -> explicit confirmation -> Zod/API validation -> local JSON persistence -> technician dashboard. See [architecture](docs/architecture.md).
+Microphone -> browser speech recognition -> deterministic conversation state -> preview -> server-issued confirmation -> Zod/API validation -> Neon PostgreSQL -> password-protected technician dashboard. No Gemini/LLM is used.
 
 ## Environment
 
-Copy `.env.example` to `.env.local` only if adding provider configuration. No permanent API key belongs in frontend code.
+Set `DATABASE_URL` and a long random `DASHBOARD_PASSWORD` in the ignored `.env.local`. Both are server-only. Never add real values to `.env.example` or client code.
 
 ## Persistence and deployment
 
-Tickets persist locally in `.data/tickets.json` and survive local restarts. This is unsuitable for serverless production; replace `lib/store.ts` with Postgres or Vercel KV before deployment. A live deployment URL remains PENDING.
+Tickets persist in the linked Neon PostgreSQL project. The table is created additively on first access; existing rows are not dropped. Application writes use the pooled `DATABASE_URL`.
+
+GitHub publication is PENDING authentication; no remote is configured.
 
 ## Privacy
 
 No raw audio is stored. Cancellation creates no ticket. No WhatsApp message is sent automatically.
+The technician dashboard requires a password; set it securely in the hosting provider before public deployment.
 
 **Real-user status:** PENDING until a real participant completes [the testing protocol](docs/user-testing.md).

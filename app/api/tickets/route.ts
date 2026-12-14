@@ -3,9 +3,16 @@ import { z } from "zod";
 import { ticketDraftSchema, missingRequired, ticketFingerprint } from "@/lib/tickets";
 import { createTicket, listTickets } from "@/lib/store";
 import { verifyConfirmation } from "@/lib/confirmations";
+import { dashboardAccessError } from "@/lib/dashboard-auth";
 
-export async function GET() {
-  return NextResponse.json({ tickets: await listTickets() });
+export async function GET(request: NextRequest) {
+  const accessError = dashboardAccessError(request);
+  if (accessError) return accessError;
+  try {
+    return NextResponse.json({ tickets: await listTickets() });
+  } catch {
+    return NextResponse.json({ error: "Tickets could not be retrieved" }, { status: 500 });
+  }
 }
 
 const createSchema = z.object({

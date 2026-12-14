@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 
 type Ticket = {
@@ -13,12 +13,38 @@ type Ticket = {
 export default function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [filter, setFilter] = useState("all");
-  const [loading, setLoading] = useState(true);
-  const load = () => fetch("/api/tickets").then(r => r.json()).then(d => setTickets(d.tickets || [])).finally(() => setLoading(false));
-  useEffect(() => { void load(); }, []);
+  const [loading, setLoading] = useState(false);
+  const [password, setPassword] = useState("");
+  const [authenticated, setAuthenticated] = useState(false);
+  const [error, setError] = useState("");
+  const load = async (accessPassword: string) => {
+    setLoading(true);
+    setError("");
+    try {
+      const response = await fetch("/api/tickets", { headers: { Authorization: `Bearer ${accessPassword}` } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load requests");
+      setTickets(data.tickets);
+      setAuthenticated(true);
+    } catch (reason) {
+      setTickets([]);
+      setAuthenticated(false);
+      setError(reason instanceof Error ? reason.message : "Could not load requests");
+    } finally {
+      setLoading(false);
+    }
+  };
   async function updateStatus(ticketId: string, ticketStatus: Ticket["ticketStatus"]) {
-    await fetch(`/api/tickets/${ticketId}`, { method: "PATCH", headers: {"Content-Type":"application/json"}, body: JSON.stringify({ ticketStatus }) });
-    load();
+    const response = await fetch(`/api/tickets/${ticketId}`, {
+      method: "PATCH",
+      headers: {"Content-Type":"application/json", Authorization: `Bearer ${password}`},
+      body: JSON.stringify({ ticketStatus }),
+    });
+    if (!response.ok) {
+      setError("Ticket status could not be updated.");
+      return;
+    }
+    await load(password);
   }
   const shown = filter === "all" ? tickets : tickets.filter(t => t.ticketStatus === filter);
   return (
@@ -31,9 +57,15 @@ export default function Dashboard() {
         <div className="mb-5 flex gap-2">
           {["all","pending","accepted","completed"].map(item => <button key={item} onClick={() => setFilter(item)} className={`rounded-full px-4 py-2 text-sm capitalize ${filter === item ? "bg-slate-900 text-white" : "border border-slate-300 bg-white"}`}>{item}</button>)}
         </div>
+        {!authenticated && <form onSubmit={event => {event.preventDefault(); void load(password);}} className="mb-5 flex max-w-lg gap-2 rounded-xl border border-slate-200 bg-white p-4">
+          <label className="sr-only" htmlFor="dashboard-password">Dashboard password</label>
+          <input id="dashboard-password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} placeholder="Dashboard password" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2"/>
+          <button className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white">Unlock</button>
+        </form>}
+        {error && <p role="alert" className="mb-4 text-sm text-rose-700">{error}</p>}
         {loading && <p>Loading tickets...</p>}
-        {!loading && shown.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500">No service requests found.</div>}
-        <div className="grid gap-4 lg:grid-cols-2">
+        {authenticated && !loading && shown.length === 0 && <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-slate-500">No service requests found.</div>}
+        {authenticated && <div className="grid gap-4 lg:grid-cols-2">
           {shown.map(ticket => {
             const summary = `ManaVoice ticket ${ticket.ticketId}\nName: ${ticket.customerName}\nCategory: ${ticket.serviceCategory}\nProblem: ${ticket.problemDescription}\nArea: ${ticket.locality}\nUrgency: ${ticket.urgency}\nVisit: ${ticket.preferredVisitWindow}\nDetails: ${ticket.additionalDetails || "None"}`;
             return (
@@ -50,7 +82,7 @@ export default function Dashboard() {
               </article>
             );
           })}
-        </div>
+        </div>}
       </div>
     </main>
   );
