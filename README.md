@@ -23,9 +23,10 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 - Dashboard API returned HTTP 401 without password and retrieved data with password.
 - Real microphone and real-user tests remain PENDING.
 
-## Deployment status
+## Live links
 
-Vercel deployment is PENDING: CLI/authentication is unavailable. No live URL is verified.
+- Demo: https://manavoice-ai.vercel.app/
+- Repository: https://github.com/harishdtu/manavoice-ai
 
 ## Run locally
 
@@ -57,11 +58,11 @@ Set `DATABASE_URL` and a long random `DASHBOARD_PASSWORD` in the ignored `.env.l
 
 Tickets persist in the linked Neon PostgreSQL project. The table is created additively on first access; existing rows are not dropped. Application writes use the pooled `DATABASE_URL`.
 
-GitHub publication is PENDING authentication; no remote is configured.
+The application is deployed at the demo URL above and the source is available in the public repository.
 
 ## Privacy
 
 No raw audio is stored. Cancellation creates no ticket. No WhatsApp message is sent automatically.
-The technician dashboard requires a password; set it securely in the hosting provider before public deployment.
+The technician dashboard requires a password; the public ticket API rejects unauthenticated access.
 
 **Real-user status:** PENDING until a real participant completes [the testing protocol](docs/user-testing.md).

@@ -6,7 +6,11 @@ What broke and what I did about it: JSON-file persistence would not survive serv
 
 Real participant feedback: PENDING. A real person must complete the documented test before this is filled.
 
-The automated suite passed 17/17 tests, including live Neon create/read/update/idempotency checks; lint and production build passed. I have not tested a real microphone or participant. GitHub publication and Vercel deployment remain pending because their authentication is unavailable here.
+Live demo: https://manavoice-ai.vercel.app/
+
+Public repository: https://github.com/harishdtu/manavoice-ai
+
+The automated suite passed 17/17 tests, including live Neon create/read/update/idempotency checks; lint and production build passed. The dashboard API rejects unauthenticated access. Real microphone testing and participant feedback remain PENDING.
 
 With one more week, I would add stronger provider-backed multilingual speech, technician accounts and roles, notifications, and more reliable interruption handling.
 
