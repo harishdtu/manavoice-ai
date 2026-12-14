@@ -45,7 +45,7 @@ export default function Dashboard() {
                 <div className="mt-4 flex flex-wrap gap-2">
                   <select value={ticket.ticketStatus} onChange={e => updateStatus(ticket.ticketId, e.target.value as Ticket["ticketStatus"])} className="rounded-lg border border-slate-300 px-3 py-2 text-sm"><option value="pending">Pending</option><option value="accepted">Accepted</option><option value="completed">Completed</option></select>
                   <button onClick={() => navigator.clipboard.writeText(summary)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Copy summary</button>
-                  <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(summary)}`} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">WhatsApp</a>
+                  <a target="_blank" rel="noreferrer" href={`https://wa.me/?text=${encodeURIComponent(summary)}`} title="Open WhatsApp with pre-filled text; nothing is sent automatically" className="rounded-lg border border-slate-300 px-3 py-2 text-sm">Share via WhatsApp</a>
                 </div>
               </article>
             );

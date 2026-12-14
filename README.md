@@ -8,6 +8,21 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 
 **Current voice status:** Uses browser Web Speech recognition and browser SpeechSynthesis. English (India) is the target baseline. Telugu, Hindi, and code-switching depend on browser/provider support and remain unverified.
 
+## Verified implementation
+
+- No paid or external LLM is currently used.
+- Conversation logic is deterministic and stateful.
+- Chrome/Edge Web Speech recognition applies the selected language code to recognition and SpeechSynthesis.
+- The app uses explicit review and server-issued confirmation tokens bound to the exact reviewed draft.
+- Confirmation expires after 10 minutes and is consumed after one successful ticket creation.
+- Local JSON persistence survives application restarts locally.
+- Automated logic/persistence tests: 17 passed.
+- Real microphone and real-user tests remain PENDING.
+
+## Deployment status
+
+Deployment is BLOCKED pending usable `DATABASE_URL` and Vercel credentials in this environment. The available Gemini key is not used by the current application and was removed from environment files. Local JSON persistence is verified only for local development.
+
 ## Run locally
 
 ```powershell

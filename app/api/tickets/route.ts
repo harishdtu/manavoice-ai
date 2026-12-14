@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { ticketDraftSchema, missingRequired } from "@/lib/tickets";
+import { ticketDraftSchema, missingRequired, ticketFingerprint } from "@/lib/tickets";
 import { createTicket, listTickets } from "@/lib/store";
+import { verifyConfirmation } from "@/lib/confirmations";
 
 export async function GET() {
   return NextResponse.json({ tickets: await listTickets() });
@@ -11,7 +12,7 @@ const createSchema = z.object({
   draft: ticketDraftSchema,
   sessionId: z.string().min(6),
   idempotencyKey: z.string().min(6),
-  confirmed: z.literal(true),
+  confirmation: z.object({ nonce: z.string().uuid(), fingerprint: z.string().length(64) }),
 });
 
 export async function POST(request: NextRequest) {
@@ -20,6 +21,10 @@ export async function POST(request: NextRequest) {
     const missing = missingRequired(body.draft);
     if (missing.length) {
       return NextResponse.json({ error: "Missing required information", missing }, { status: 400 });
+    }
+    const fingerprint = ticketFingerprint(body.draft);
+    if (body.confirmation.fingerprint !== fingerprint || !verifyConfirmation(body.confirmation.nonce, body.sessionId, fingerprint)) {
+      return NextResponse.json({ error: "The request details changed or have not been confirmed" }, { status: 409 });
     }
     const ticket = await createTicket(body.draft, body.sessionId, body.idempotencyKey);
     return NextResponse.json({ ticket });

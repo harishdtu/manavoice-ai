@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { extractConversationDraft, isCancellation } from "@/lib/conversation";
 
 type Draft = {
   customerName: string | null;
@@ -48,27 +49,62 @@ export default function Home() {
   const [sessionId, setSessionId] = useState("");
   const [ticket, setTicket] = useState<{ticketId: string} | null>(null);
   const [reviewedFingerprint, setReviewedFingerprint] = useState("");
+  const [confirmationNonce, setConfirmationNonce] = useState("");
   const recognitionRef = useRef<SpeechRecognition | null>(null);
+  const listeningWantedRef = useRef(false);
+  const speakingRef = useRef(false);
+  const lastTranscriptRef = useRef("");
 
   useEffect(() => {
-    setSessionId(`session-${crypto.randomUUID()}`);
+    const timer = window.setTimeout(() => setSessionId(`session-${crypto.randomUUID()}`), 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
-  function speak(text: string) {
+  function speak(text: string, autoListen = false) {
+    listeningWantedRef.current = false;
     setMessages(m => [...m, { role: "agent", text }]);
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
+      speakingRef.current = true;
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = draft.language;
       utterance.rate = 0.92;
       utterance.onstart = () => setStatus("speaking");
-      utterance.onend = () => setStatus("idle");
+      utterance.onend = () => {
+        speakingRef.current = false;
+        setStatus("idle");
+        if (autoListen) {
+          listeningWantedRef.current = true;
+          window.setTimeout(() => startListening(), 350);
+        }
+      };
+      utterance.onerror = () => {
+        speakingRef.current = false;
+        setStatus("idle");
+      };
       window.speechSynthesis.speak(utterance);
+    } else {
+      setStatus("idle");
     }
   }
 
   function fingerprint(value: Draft) {
     return JSON.stringify(value);
+  }
+
+  async function ticketFingerprintForReview(value: Draft) {
+    const normalized = {
+      customerName: value.customerName?.trim() || null,
+      serviceCategory: value.serviceCategory,
+      problemDescription: value.problemDescription?.trim() || null,
+      locality: value.locality?.trim() || null,
+      urgency: value.urgency,
+      preferredVisitWindow: value.preferredVisitWindow?.trim() || null,
+      additionalDetails: value.additionalDetails?.trim() || null,
+      language: value.language,
+    };
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(normalized)));
+    return Array.from(new Uint8Array(bytes)).map(byte => byte.toString(16).padStart(2, "0")).join("");
   }
 
   function nextQuestion(nextDraft: Draft) {
@@ -82,29 +118,7 @@ export default function Home() {
   }
 
   function extract(text: string, current: Draft): Draft {
-    const lower = text.toLowerCase();
-    const next = { ...current, additionalDetails: current.additionalDetails };
-    if (!next.customerName && /(?:i am|i'm|my name is|name is)\s+([a-zA-Z .]+)/i.test(text)) {
-      next.customerName = text.match(/(?:i am|i'm|my name is|name is)\s+([a-zA-Z .]+)/i)?.[1]?.trim().slice(0, 60) || text.slice(0, 60);
-    }
-    if (!next.customerName && stage === "GREETING" && text.trim().length > 1 && text.trim().length < 50) {
-      if (!/\b(electric|plumb|water|fan|tap|ac|fridge|repair|wiring|pipe)\b/i.test(text)) next.customerName = text.trim();
-    }
-    if (/\belectric|wire|switch|socket|current|fan\b/.test(lower)) next.serviceCategory = "electrical";
-    else if (/\bplumb|pipe|tap|water|drain|leak|toilet\b/.test(lower)) next.serviceCategory = "plumbing";
-    else if (/\bac\b|air conditioner|fridge|refrigerator|washing machine|appliance|oven|geyser/.test(lower)) next.serviceCategory = "appliance";
-    if (/urgent|immediately|right now|very serious/.test(lower)) next.urgency = "urgent";
-    else if (/today|this afternoon|tonight/.test(lower)) next.urgency = "today";
-    else if (/routine|tomorrow|later|sometime/.test(lower)) next.urgency = "routine";
-    if (!next.problemDescription && !/^(yes|no|my name|i am|i'm)\b/i.test(text)) {
-      if (next.serviceCategory) next.problemDescription = text.trim().slice(0, 300);
-    }
-    if (/\b(hyderabad|delhi|mumbai|chennai|bengaluru|bangalore|kolkata|pune|vijayawada|gachibowli|madhapur)\b/i.test(lower)) {
-      next.locality = text.trim().slice(0, 100);
-    }
-    if (/(morning|afternoon|evening|tomorrow|today|tonight|\b\d{1,2}(:\d{2})?\s?(am|pm)\b)/i.test(text)) next.preferredVisitWindow = text.trim().slice(0, 100);
-    if (/exposed wire|sparks?|smoke|gas leak|burning smell/.test(lower)) next.additionalDetails = "Safety concern reported: move away from danger and contact emergency/professional assistance.";
-    return next;
+    return extractConversationDraft(text, current, stage);
   }
 
   async function handleUtterance(raw: string) {
@@ -112,7 +126,7 @@ export default function Home() {
     setMessages(m => [...m, { role: "user", text: raw }]);
     setStatus("thinking");
 
-    if (/^(cancel|stop|never mind|quit|no,?\s+cancel)/i.test(raw)) {
+    if (isCancellation(raw)) {
       setStage("GREETING"); setDraft(emptyDraft()); setTicket(null); setStatus("idle");
       speak("Okay, I cancelled this request. Nothing has been created.");
       return;
@@ -122,10 +136,17 @@ export default function Home() {
       const missing = [draft.customerName, draft.serviceCategory, draft.problemDescription, draft.locality, draft.urgency, draft.preferredVisitWindow].filter(v => !v);
       if (missing.length) { setStatus("idle"); speak("I still need a few details before I can create the ticket."); setStage("DISCOVERY"); return; }
       if (reviewedFingerprint !== fingerprint(draft)) { setStatus("idle"); speak("The details changed. Please review them again before confirmation."); return; }
+      if (!confirmationNonce || !sessionId) { setStatus("idle"); speak("Please review the ticket again before confirmation."); return; }
       try {
+        const confirmedFingerprint = await ticketFingerprintForReview(draft);
         const response = await fetch("/api/tickets", {
           method: "POST", headers: {"Content-Type":"application/json"},
-          body: JSON.stringify({ draft, sessionId, idempotencyKey: `${sessionId}-confirmed`, confirmed: true }),
+          body: JSON.stringify({
+            draft,
+            sessionId,
+            idempotencyKey: `${sessionId}-${confirmedFingerprint}`,
+            confirmation: { nonce: confirmationNonce, fingerprint: confirmedFingerprint },
+          }),
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Unable to create ticket");
@@ -135,6 +156,11 @@ export default function Home() {
         setStatus("error"); speak("I could not save the ticket. Please try again; no ticket is being claimed as created.");
       }
       return;
+    }
+    if (stage === "REVIEW") {
+      setConfirmationNonce("");
+      setReviewedFingerprint("");
+      setStage("DISCOVERY");
     }
 
     const next = extract(raw, draft);
@@ -146,37 +172,100 @@ export default function Home() {
     }
     if (nextStage === "REVIEW") {
       setStatus("idle");
-      speak("Here is the current request. Say confirm to create it, or tell me what to change.");
+      speak("Here is the current request. Say confirm to create it, or tell me what to change.", true);
       setReviewedFingerprint(fingerprint(next));
+      if (sessionId) {
+        fetch("/api/confirmations", {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({ draft: next, sessionId }),
+        }).then(async response => {
+          const data = await response.json();
+          if (response.ok) setConfirmationNonce(data.nonce);
+        }).catch(() => setConfirmationNonce(""));
+      }
       return;
     }
     const question = nextQuestion(next);
     if (/should I create|everything/i.test(question)) {
       setStage("REVIEW"); setReviewedFingerprint(fingerprint(next));
+      setConfirmationNonce("");
+      if (sessionId) {
+        fetch("/api/confirmations", {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({ draft: next, sessionId }),
+        }).then(async response => {
+          const data = await response.json();
+          if (response.ok) setConfirmationNonce(data.nonce);
+          else setConfirmationNonce("");
+        }).catch(() => setConfirmationNonce(""));
+      }
     } else setStage(nextStage);
     setStatus("idle");
-    setTimeout(() => speak(question), 80);
+    setTimeout(() => speak(question, true), 80);
   }
 
   function startListening() {
-    if (ticket) return;
+    if (ticket || speakingRef.current) return;
+    if (recognitionRef.current) {
+      try { recognitionRef.current.stop(); } catch {}
+    }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) { setStatus("error"); speak("Live microphone speech is not available in this browser. Use Chrome or Edge, or use text fallback."); return; }
-    const recognition = new Recognition();
+    let recognition: SpeechRecognition;
+    try {
+      recognition = new Recognition();
+    } catch {
+      setStatus("error");
+      speak("The microphone could not start. Please check browser permissions and try again.");
+      return;
+    }
     recognition.continuous = false;
     recognition.interimResults = false;
     recognition.lang = draft.language;
-    recognition.onresult = event => handleUtterance(event.results[0][0].transcript);
-    recognition.onerror = event => { setStatus("error"); speak(event.error === "not-allowed" ? "Microphone permission was denied. Allow microphone access or use text fallback." : "I could not hear that clearly. Please try again."); };
-    recognition.onend = () => setStatus(current => current === "listening" ? "idle" : current);
+    recognition.onresult = event => {
+      const transcript = event.results[0][0].transcript.trim();
+      if (!transcript || speakingRef.current) return;
+      if (lastTranscriptRef.current === transcript) return;
+      lastTranscriptRef.current = transcript;
+      window.setTimeout(() => { lastTranscriptRef.current = ""; }, 3000);
+      listeningWantedRef.current = false;
+      void handleUtterance(transcript);
+    };
+    recognition.onerror = event => {
+      listeningWantedRef.current = false;
+      setStatus("error");
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        speak("Microphone permission was denied. Allow microphone access in the browser or use text fallback.");
+      } else if (event.error === "no-speech" || event.error === "audio-capture") {
+        speak("I did not hear anything. Tap the microphone to try again.");
+      } else if (event.error === "aborted") {
+        setStatus("idle");
+      } else {
+        speak("I could not hear that clearly. Please tap the microphone and try again.");
+      }
+    };
+    recognition.onend = () => {
+      if (!speakingRef.current) setStatus(current => current === "listening" ? "idle" : current);
+    };
     recognitionRef.current = recognition;
+    listeningWantedRef.current = true;
     setStatus("listening");
-    recognition.start();
+    try {
+      recognition.start();
+    } catch {
+      listeningWantedRef.current = false;
+      setStatus("error");
+      speak("The microphone could not start. Please try again or use text fallback.");
+    }
   }
 
   function stopSpeaking() {
+    listeningWantedRef.current = false;
+    speakingRef.current = false;
     window.speechSynthesis?.cancel();
-    recognitionRef.current?.stop();
+    try { recognitionRef.current?.stop(); } catch {}
     setStatus("idle");
   }
 
@@ -209,10 +298,14 @@ export default function Home() {
         <aside className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
           <h2 className="text-lg font-bold">Service request preview</h2>
           <div className="mt-4 space-y-3">
-            {[
-              ["Name", draft.customerName], ["Category", draft.serviceCategory], ["Problem", draft.problemDescription],
-              ["Locality", draft.locality], ["Urgency", draft.urgency], ["Visit", draft.preferredVisitWindow],
-            ].map(([label,value]) => <div key={label as string} className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-sm font-semibold">{value ? String(value) : <span className="text-slate-400">Not provided</span>}</p></div>)}
+            <label className="block rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Name<input aria-label="Customer name" value={draft.customerName || ""} onChange={e => {setDraft({...draft, customerName: e.target.value || null}); setConfirmationNonce(""); setReviewedFingerprint("");}} className="mt-1 w-full bg-transparent text-sm font-semibold text-slate-900 outline-none"/></label>
+            <label className="block rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Category<select aria-label="Service category" value={draft.serviceCategory || ""} onChange={e => {setDraft({...draft, serviceCategory: (e.target.value || null) as Draft["serviceCategory"]}); setConfirmationNonce(""); setReviewedFingerprint("");}} className="mt-1 w-full bg-transparent text-sm font-semibold"><option value="">Not provided</option><option value="electrical">Electrical</option><option value="plumbing">Plumbing</option><option value="appliance">Appliance</option><option value="other">Other</option></select></label>
+            <label className="block rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Problem<textarea aria-label="Problem description" value={draft.problemDescription || ""} onChange={e => {setDraft({...draft, problemDescription: e.target.value || null}); setConfirmationNonce(""); setReviewedFingerprint("");}} className="mt-1 min-h-16 w-full resize-y bg-transparent text-sm font-semibold text-slate-900 outline-none"/></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Locality<input aria-label="Locality" value={draft.locality || ""} onChange={e => {setDraft({...draft, locality: e.target.value || null}); setConfirmationNonce(""); setReviewedFingerprint("");}} className="mt-1 w-full bg-transparent text-sm font-semibold outline-none"/></label>
+              <label className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Urgency<select aria-label="Urgency" value={draft.urgency || ""} onChange={e => {setDraft({...draft, urgency: (e.target.value || null) as Draft["urgency"]}); setConfirmationNonce(""); setReviewedFingerprint("");}} className="mt-1 w-full bg-transparent text-sm font-semibold"><option value="">Not provided</option><option value="routine">Routine</option><option value="today">Today</option><option value="urgent">Urgent</option></select></label>
+            </div>
+            <label className="block rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Preferred visit<input aria-label="Preferred visit window" value={draft.preferredVisitWindow || ""} onChange={e => {setDraft({...draft, preferredVisitWindow: e.target.value || null}); setConfirmationNonce(""); setReviewedFingerprint("");}} className="mt-1 w-full bg-transparent text-sm font-semibold outline-none"/></label>
           </div>
           {draft.additionalDetails && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{draft.additionalDetails}</p>}
           <form onSubmit={e => {e.preventDefault(); if (textInput.trim()) {handleUtterance(textInput); setTextInput("");}}} className="mt-5">
