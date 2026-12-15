@@ -1,3 +1,5 @@
+import { createConfirmation, verifyConfirmation } from "./confirmations";
+import { ticketFingerprint } from "./tickets";
 import { describe, expect, it } from "vitest";
 import {
   createConversationState,
@@ -12,6 +14,36 @@ import {
 function turn(state: ReturnType<typeof createConversationState>, text: string) {
   return processConversationTurn(state, text);
 }
+
+function awaitingVisit() {
+  let state = createConversationState();
+  for (const text of [
+    "ceiling fan stopped working Humming sound blades are not rotating",
+    "Harish",
+    "draksharama Andhra Pradesh",
+    "urgent",
+  ]) state = turn(state, text).state;
+  expect(state.expectedField).toBe("preferredVisitWindow");
+  return state;
+}
+
+it("retains the microphone time, requests a day and reaches explicit confirmation", () => {
+  const initial = awaitingVisit();
+  const partial = turn(initial, "12:30 p.m.");
+  const complete = turn(partial.state, "12:30 p.m. today");
+  expect.soft(partial.state.draft.preferredVisitWindow).toBe("12:30 PM");
+  expect.soft(partial.response).toMatch(/which day/i);
+  expect(partial.state.stage).toBe("DISCOVERY");
+  expect(complete.state.draft).toEqual({ ...initial.draft, preferredVisitWindow: "Today at 12:30 PM" });
+  expect(complete.state.stage).toBe("REVIEW");
+  expect(complete.response).toContain("confirm");
+  expect(isConfirmation("confirm")).toBe(true);
+  const fingerprint = ticketFingerprint(complete.state.draft);
+  const nonce = createConfirmation("visit-test", fingerprint);
+  expect(verifyConfirmation(nonce, "visit-test", ticketFingerprint(partial.state.draft))).toBe(false);
+  expect(verifyConfirmation(nonce, "visit-test", fingerprint)).toBe(true);
+  expect(verifyConfirmation(nonce, "visit-test", fingerprint)).toBe(false);
+});
 
 describe("conversation engine", () => {
   it("recovers from the exact production transcript instead of repeating category discovery", () => {
@@ -186,3 +218,42 @@ it("reads the latest preview and previous turns from a retained callback", () =>
   expect(source.current.draft.locality).toBe("Tap Road");
   expect(source.current.draft.serviceCategory).toBe("electrical");
 });
+
+it.each([
+  ["Today at 12:30 PM", "Today at 12:30 PM"],
+  ["Tomorrow at 10 a.m.", "Tomorrow at 10 AM"],
+  ["Today at twelve thirty in the afternoon", "Today at 12:30 PM"],
+  ["Tomorrow morning", "Tomorrow morning"],
+  ["Monday afternoon", "Monday afternoon"],
+  ["Anytime tomorrow", "tomorrow anytime"],
+  ["12a.m. today", "Today at 12 AM"],
+  ["12 P. M. today", "Today at 12 PM"],
+  ["14:30 on Monday", "Monday at 14:30"],
+])("reviews %s without disturbing other fields", (input, window) => {
+  const initial = awaitingVisit();
+  const { state } = turn(initial, input);
+  expect(state.draft).toEqual({ ...initial.draft, preferredVisitWindow: window });
+  expect(state.stage).toBe("REVIEW");
+});
+
+it.each([
+  ["6 in the evening", "6 PM"],
+  ["14:30", "14:30"],
+  ["12:30 p.m.", "12:30 PM"],
+])("keeps %s in the preview until a day arrives", (input, time) => {
+  const partial = turn(awaitingVisit(), input);
+  expect(partial.state.draft.preferredVisitWindow).toBe(time);
+  expect(partial.response).toMatch(/which day/i);
+  const result = turn(partial.state, "tomorrow");
+  expect(result.state.draft.preferredVisitWindow).toBe("Tomorrow at " + time);
+  expect(result.state.stage).toBe("REVIEW");
+});
+
+it.each(["25:90", "Today at 13 PM", "0 am", "today at 6:30", "today or tomorrow morning", "6 PM or 7 PM"])(
+  "clarifies invalid or ambiguous input %s", input => {
+    const initial = awaitingVisit();
+    const result = turn(initial, input);
+    expect(result.state.draft).toEqual(initial.draft);
+    expect(result.response).toContain("valid time");
+  },
+);

@@ -18,7 +18,7 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 - Neon PostgreSQL persistence with a non-destructive `CREATE TABLE IF NOT EXISTS` schema.
 - Dashboard ticket reads and status updates require `DASHBOARD_PASSWORD`; unset configuration fails closed.
 - Deterministic conversation and existing confirmation validation are retained.
-- Tests: 32/32 passed, including live Neon create/read/update/idempotency checks.
+- Tests: 51/51 passed, including live Neon create/read/update/idempotency checks.
 - ESLint and production build passed.
 - Dashboard API returned HTTP 401 without password and retrieved data with password.
 - Real microphone and real-user tests remain PENDING.
@@ -73,4 +73,12 @@ The reported ceiling-fan conversation looped between category and locality. Repl
 
 Speech and preview edits now share current state. The next missing field guides extraction, symptoms accumulate, and only one final result per listening session is accepted. Edits invalidate the current review. The replay now asks for urgency, then visit time before confirmation.
 
-All 32 automated tests passed, including three live Neon checks. ESLint and the production build passed. Post-fix microphone testing and other-person testing remain PENDING.
+At e2228cf, all 32 automated tests passed, including three live Neon checks. ESLint and the production build passed. Post-fix microphone testing and other-person testing remain PENDING.
+
+## Preferred visit time
+
+In a reported microphone test, both “12:30 p.m.” and “12:30 p.m. today” triggered a repeat question. The e2228cf regression replay confirmed that the matcher required unpunctuated AM/PM and missed the trailing day. A separate letter check rejected numeric times like 14:30.
+
+The conversation now normalizes the clock, combines the day and time in either order or across turns, and requests clarification for ambiguous times. A local headless Chrome text replay showed 12:30 PM in the visible preview during discovery and Today at 12:30 PM at review. Saving still requires explicit confirmation.
+
+All 51 tests passed, including three live Neon tests. Lint and the production build passed. Post-fix microphone and other-person validation remain PENDING.

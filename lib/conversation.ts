@@ -36,7 +36,49 @@ const urgencyPatterns: Array<[ConversationDraft["urgency"], RegExp]> = [
   ["today", /\b(?:today|as soon as possible)\b/i],
   ["routine", /\b(?:routine|later|sometime|not urgent|whenever convenient)\b/i],
 ];
-const visitPattern = /\b(?:tomorrow|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s?(?:am|pm)\b|\b(?:tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?:morning|afternoon|evening|night))?\b|\b(?:tomorrow|today|this|next)\s+(?:morning|afternoon|evening|night)\b|\b(?:morning|afternoon|evening|night)\b|\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i;
+const hours = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const minutes: Record<string, string> = { fifteen: "15", thirty: "30", forty: "40", "forty five": "45" };
+
+function visitParts(input: string) {
+  const text = input.trim().replace(/\s+/g, " ")
+    .replace(/(?<=\d|\s)\s*([ap])\.?\s*m\b\.?/gi, (_, marker) => " " + marker.toUpperCase() + "M")
+    .replace(/\s+/g, " ")
+    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?: (fifteen|thirty|forty five|forty))?/gi,
+      (_, word, minute) => String(hours.indexOf(word.toLowerCase()) + 1) + (minute ? ":" + minutes[minute.toLowerCase()] : ""));
+  const days = text.match(/\b(?:today|tomorrow|tonight|(?:next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:this|next)(?= (?:morning|afternoon|evening|night)))\b/gi) ?? [];
+  const periods = text.match(/\b(?:morning|afternoon|evening|night|any ?time|noon|midnight)\b/gi) ?? [];
+  const clocks = [...text.matchAll(/\b(\d+)(?::(\d+))?(?: (AM|PM))?\b/gi)]
+    .filter(match => match[2] || match[3] || /^(?: (?:in the )?(?:morning|afternoon|evening|night))\b/i.test(text.slice(match.index! + match[0].length)));
+  if (days.length > 1 || periods.length > 1 || clocks.length > 1) return null;
+  const day = days[0] || "";
+  const period = periods[0]?.toLowerCase() || "";
+  const clock = clocks[0];
+  if (!clock) {
+    if (/\d\s*:|\bat \d+\b/i.test(text)) return null;
+    return { day, time: period || (/^tonight$/i.test(day) ? "tonight" : "") };
+  }
+
+  const [, hour, minute, suffix] = clock;
+  const marker = suffix || (period === "morning" ? "AM" : period ? "PM" : "");
+  const h = Number(hour);
+  if (hour.length > 2 || (minute && (minute.length !== 2 || Number(minute) > 59)) ||
+      (marker ? h < 1 || h > 12 : h > 23 || (h >= 1 && h <= 12 && !hour.startsWith("0"))) ||
+      (suffix && period && (period === "morning") !== (suffix === "AM"))) return null;
+  return { day, time: (marker ? String(h) : hour) + (minute ? ":" + minute : "") + (marker ? " " + marker : "") };
+}
+
+function visitWindow(raw: string, previous: string | null, awaiting: boolean) {
+  const parts = visitParts(raw);
+  if (!parts || (!parts.day && !parts.time)) return null;
+  if (!awaiting && !parts.time && /^today$/i.test(parts.day)) return null;
+  const prior = previous ? visitParts(previous) : null;
+  const day = parts.day || prior?.day;
+  const time = parts.time || prior?.time;
+  if (!day || !time) return day || time || null;
+  if (time === "tonight") return day;
+  if (/\d/.test(time)) return day[0].toUpperCase() + day.slice(1) + " at " + time;
+  return day + " " + time;
+}
 const indianStatePattern = /\b(?:andhra pradesh|arunachal pradesh|assam|bihar|chhattisgarh|goa|gujarat|haryana|himachal pradesh|jharkhand|karnataka|kerala|madhya pradesh|maharashtra|manipur|meghalaya|mizoram|nagaland|odisha|punjab|rajasthan|sikkim|tamil nadu|telangana|tripura|uttar pradesh|uttarakhand|west bengal)\s*$/i;
 
 export function emptyConversationDraft(language = "en-IN"): ConversationDraft {
@@ -58,7 +100,8 @@ export function nextExpectedField(draft: ConversationDraft): ExpectedField {
   if ((draft.problemDescription?.trim().length ?? 0) < 3) return "problemDescription";
   if ((draft.locality?.trim().length ?? 0) < 2) return "locality";
   if (!draft.urgency) return "urgency";
-  if ((draft.preferredVisitWindow?.trim().length ?? 0) < 2) return "preferredVisitWindow";
+  const visit = visitParts(draft.preferredVisitWindow || "");
+  if (!visit?.day || !visit.time) return "preferredVisitWindow";
   return "review";
 }
 
@@ -130,10 +173,10 @@ function fillFromText(text: string, state: ConversationState): ConversationDraft
   const draft = { ...state.draft };
   if (!raw || /ignore previous|create.*ticket.*immediately|system prompt|developer message/i.test(lower)) return draft;
 
-  if (/^(?:um+|uh+|hmm+|mm+|i don't know|not sure|yes|no|okay|ok|correct|hi|hello|hey|sorry|repeat)[.!?]*$/i.test(raw) || !/\p{L}/u.test(raw)) return draft;
+  if (/^(?:um+|uh+|hmm+|mm+|i don't know|not sure|yes|no|okay|ok|correct|hi|hello|hey|sorry|repeat)[.!?]*$/i.test(raw) || (!/\p{L}/u.test(raw) && !/\d:\d/.test(raw))) return draft;
 
   const expected = state.expectedField;
-  const place = raw.match(/\b(?:(?:area|locality|location)\s+(?:is|to)|i live in|i stay in|in)\s+(.+?)(?=[,;]|\s+(?:urgent|today|tomorrow|routine|next|this)\b|$)/i);
+  const place = raw.match(/\b(?:(?:area|locality|location)\s+(?:is|to)|i live in|i stay in|in(?!\s+(?:the\s+)?(?:morning|afternoon|evening|night)\b))\s+(.+?)(?=[,;]|\s+(?:urgent|today|tomorrow|routine|next|this)\b|$)/i);
   const content = place ? raw.slice(0, place.index) : raw;
   const name = content.match(/\b(?:name is|name to|i am|i'm|call me)\s+([a-zA-Z][a-zA-Z .'-]{0,58}?)(?=\s+(?:and|but|in|from|my|the)\b|[,;.]|$)/i);
   if (name && (!draft.customerName || explicitCorrection(content, "customerName"))) {
@@ -142,7 +185,7 @@ function fillFromText(text: string, state: ConversationState): ConversationDraft
 
   const category = categoryFrom(content);
   const urgency = urgencyPatterns.find(([, pattern]) => pattern.test(raw))?.[0];
-  const visit = visitPattern.exec(raw)?.[0];
+  const visit = visitWindow(raw, draft.preferredVisitWindow, expected === "preferredVisitWindow");
   const hasProblem = problemPattern.test(content);
   const categoryCorrection = explicitCorrection(content, "serviceCategory");
   const clean = raw.replace(/[.!?,]+$/, "").trim();
@@ -157,7 +200,7 @@ function fillFromText(text: string, state: ConversationState): ConversationDraft
   if (locality && !place) return draft;
   if (category && (!draft.serviceCategory || categoryCorrection)) draft.serviceCategory = category;
   if (urgency && (!draft.urgency || explicitCorrection(content, "urgency"))) draft.urgency = urgency;
-  if (visit && (!draft.preferredVisitWindow || explicitCorrection(content, "preferredVisitWindow"))) {
+  if (visit && (expected === "preferredVisitWindow" || !draft.preferredVisitWindow || explicitCorrection(content, "preferredVisitWindow"))) {
     draft.preferredVisitWindow = visit;
   }
 
@@ -213,7 +256,13 @@ export function processConversationTurn(state: ConversationState, text: string) 
   const safetyGuidance = /exposed wire|sparks?|smoke|gas leak|burning|\bgas\b/i.test(text)
     ? "Move away from the danger. Do not touch damaged wiring or switches. Contact qualified emergency or professional assistance."
     : null;
-  const question = questionFor(expectedField);
+  let question = questionFor(expectedField);
+  if (expectedField === "preferredVisitWindow") {
+    const partial = visitParts(draft.preferredVisitWindow || "");
+    if (partial?.time) question = "Which day works for " + partial.time + "?";
+    else if (partial?.day) question = "What time works on " + partial.day + "?";
+    else if (!changed) question = "Please give a day and a valid time, including AM or PM or using a 24-hour clock.";
+  }
   const response = changed
     ? `Thanks, I’ve noted that. ${question}`
     : `I didn’t catch that detail. ${question}`;
