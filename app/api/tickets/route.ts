@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "The request details changed or have not been confirmed" }, { status: 409 });
     }
     const ticket = await createTicket(body.draft, body.sessionId, body.idempotencyKey);
-    return NextResponse.json({ ticket });
+    return NextResponse.json({ ticket: { ticketId: ticket.ticketId } });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Invalid ticket request", issues: error.issues }, { status: 400 });

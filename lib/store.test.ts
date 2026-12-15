@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import { Pool } from "pg";
 import { createTicket, listTickets, updateTicket } from "./store";
 import { completeDraftFixture } from "./test-fixtures";
+import { GET } from "../app/api/public-tickets/route";
 
 const sessionId = `store-test-${randomUUID()}`;
 const keys = ["create", "duplicate", "status"].map((key) => `${sessionId}-${key}`);
@@ -24,6 +25,14 @@ describe.skipIf(!process.env.DATABASE_URL)("Neon ticket persistence", () => {
     const ticket = await createTicket(completeDraftFixture(), sessionId, keys[0]);
     expect(ticket.ticketId).toMatch(/^MV-/);
     expect((await listTickets()).some((item) => item.ticketId === ticket.ticketId)).toBe(true);
+    const response = await GET();
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const { tickets } = await response.json();
+    expect(tickets.find((row: { ticketId: string }) => row.ticketId === ticket.ticketId)).toEqual({
+      ticketId: ticket.ticketId, serviceCategory: "electrical", urgency: "routine",
+      problemDescription: "Fan repair requested", preferredVisitWindow: "tomorrow morning", ticketStatus: "pending",
+    });
   });
 
   it("prevents duplicate submissions using the database unique key", async () => {

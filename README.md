@@ -8,6 +8,12 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 
 **Current voice status:** Uses browser Web Speech recognition and browser SpeechSynthesis. English (India) is the target baseline. Telugu, Hindi, and code-switching depend on browser/provider support and remain unverified.
 
+## Comsync reviewer demo
+
+Open the [voice agent](https://manavoice-ai.vercel.app/) and use sample details. Review the preview and explicitly confirm. The saved request stays visible as a read-only summary. Follow the link to the [public dashboard](https://manavoice-ai.vercel.app/dashboard) and match the ticket ID. No login or password is needed. If the dashboard is already open, return to the tab or refresh it.
+
+The read-only dashboard shows a ticket ID, category, general issue, urgency, visit window and status. The server builds descriptions from fixed phrases and hides unrecognized visit text. Names, localities, contacts, transcripts and private notes stay out of the public response. Private reads and real status changes require server-side authorization.
+
 ## Verified implementation
 
 - No paid or external LLM is currently used.
@@ -16,11 +22,11 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 - The app uses explicit review and server-issued confirmation tokens bound to the exact reviewed draft.
 - Confirmation expires after 10 minutes and is consumed after one successful ticket creation.
 - Neon PostgreSQL persistence with a non-destructive `CREATE TABLE IF NOT EXISTS` schema.
-- Dashboard ticket reads and status updates require `DASHBOARD_PASSWORD`; unset configuration fails closed.
+- Private ticket reads and status updates require `DASHBOARD_PASSWORD`; unset configuration fails closed.
 - Deterministic conversation and existing confirmation validation are retained.
-- Tests: 51/51 passed, including live Neon create/read/update/idempotency checks.
+- Tests: 56/56 passed, including live Neon create/read/update/idempotency checks.
 - ESLint and production build passed.
-- Dashboard API returned HTTP 401 without password and retrieved data with password.
+- The demo reads anonymized records from `/api/public-tickets` without credentials.
 - Real microphone and real-user tests remain PENDING.
 
 ## Live links
@@ -48,7 +54,7 @@ npm run build
 
 ## Architecture
 
-Microphone -> browser speech recognition -> deterministic conversation state -> preview -> server-issued confirmation -> Zod/API validation -> Neon PostgreSQL -> password-protected technician dashboard. No Gemini/LLM is used.
+Microphone -> browser speech recognition -> deterministic conversation state -> preview -> server-issued confirmation -> Zod/API validation -> Neon PostgreSQL -> password-free anonymized dashboard. No Gemini/LLM is used.
 
 ## Environment
 
@@ -63,7 +69,7 @@ The application is deployed at the demo URL above and the source is available in
 ## Privacy
 
 No raw audio is stored. Cancellation creates no ticket. No WhatsApp message is sent automatically.
-The technician dashboard requires a password; the public ticket API rejects unauthenticated access.
+The private ticket list and status API require a dashboard password.
 
 **Real-user status:** PENDING until a real participant completes [the testing protocol](docs/user-testing.md).
 
@@ -81,4 +87,4 @@ In a reported microphone test, both “12:30 p.m.” and “12:30 p.m. today” 
 
 The conversation now normalizes the clock, combines the day and time in either order or across turns, and requests clarification for ambiguous times. A local headless Chrome text replay showed 12:30 PM in the visible preview during discovery and Today at 12:30 PM at review. Saving still requires explicit confirmation.
 
-All 51 tests passed, including three live Neon tests. Lint and the production build passed. Post-fix microphone and other-person validation remain PENDING.
+At 0b2b41a, all 51 tests passed, including three live Neon tests. Lint and the production build passed. Post-fix microphone and other-person validation remain PENDING.

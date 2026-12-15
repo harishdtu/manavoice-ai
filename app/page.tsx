@@ -278,11 +278,11 @@ export default function Home() {
     <main className="min-h-screen bg-[#f7f8f6] text-slate-900">
       <nav className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
         <div><p className="text-lg font-black tracking-tight">ManaVoice <span className="text-emerald-600">AI</span></p><p className="text-xs text-slate-500">Speak naturally. Get organized.</p></div>
-        <a href="/dashboard" className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Technician dashboard</a>
+        <a href="/dashboard" className="rounded-full border border-slate-300 bg-white px-4 py-2 text-sm font-semibold">Public dashboard</a>
       </nav>
       <div className="mx-auto grid max-w-6xl gap-6 px-5 pb-10 lg:grid-cols-[1fr_380px]">
         <section className="flex min-h-[650px] flex-col rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm sm:p-8">
-          <div className="flex items-center justify-between"><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{conversation.stage.replace("_"," ")}</span><select aria-label="Language" value={draft.language} onChange={e => updateDraft({language: e.target.value})} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="en-IN">English (India)</option><option value="te-IN">Telugu</option><option value="hi-IN">Hindi</option></select></div>
+          <div className="flex items-center justify-between"><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{conversation.stage.replace("_"," ")}</span><select disabled={!!ticket} aria-label="Language" value={draft.language} onChange={e => updateDraft({language: e.target.value})} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="en-IN">English (India)</option><option value="te-IN">Telugu</option><option value="hi-IN">Hindi</option></select></div>
           <div className="flex flex-1 flex-col items-center justify-center py-8">
             {ticket ? (
               <div className="max-w-md text-center"><div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-600 text-4xl text-white">✓</div><h1 className="mt-5 text-3xl font-bold">Ticket created</h1><p className="mt-2 text-slate-500">Your request was persisted.</p><p className="mt-4 rounded-xl bg-slate-100 px-5 py-3 font-mono font-bold">{ticket.ticketId}</p><button onClick={() => {setTicket(null); commitConversation(createConversationState()); refreshReview(); setMessages([]);}} className="mt-6 rounded-full bg-slate-900 px-5 py-3 font-semibold text-white">Start another request</button></div>
@@ -301,6 +301,23 @@ export default function Home() {
           </div>
         </section>
         <aside className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
+          {ticket ? (
+            <>
+              <h2 className="text-lg font-bold">Confirmed request</h2>
+              <dl className="mt-4 space-y-3 text-sm">
+                {Object.entries({
+                  "Ticket ID": ticket.ticketId, Name: draft.customerName, Category: draft.serviceCategory,
+                  Problem: draft.problemDescription, Locality: draft.locality, Urgency: draft.urgency,
+                  "Preferred visit": draft.preferredVisitWindow, Details: draft.additionalDetails,
+                }).map(([label, value]) => value && (
+                  <div key={label}><dt className="text-slate-500">{label}</dt>
+                    <dd className="break-words font-semibold">{value}</dd></div>
+                ))}
+              </dl>
+              <a href="/dashboard" className="mt-5 inline-block font-semibold text-emerald-700 underline">View anonymized ticket on dashboard</a>
+            </>
+          ) : (
+          <>
           <h2 className="text-lg font-bold">Service request preview</h2>
           <div className="mt-4 space-y-3">
             <label className="block rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Name<input aria-label="Customer name" value={draft.customerName || ""} onChange={e => {updateDraft({customerName: e.target.value || null});}} className="mt-1 w-full bg-transparent text-sm font-semibold text-slate-900 outline-none"/></label>
@@ -317,7 +334,9 @@ export default function Home() {
             <label className="text-xs font-bold text-slate-500">TEXT FALLBACK</label>
             <div className="mt-2 flex gap-2"><input value={textInput} onChange={e => setTextInput(e.target.value)} placeholder="Type instead..." className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"/><button className="rounded-lg bg-slate-900 px-3 text-sm font-bold text-white">Send</button></div>
           </form>
-          <p className="mt-5 text-xs leading-5 text-slate-400">Privacy: transcript is used only to create the ticket. No raw audio is stored. A ticket is recorded only after explicit confirmation.</p>
+          </>
+          )}
+          <p className="mt-5 text-xs leading-5 text-slate-400">After confirmation, the public dashboard shows the ticket ID, category, general issue, urgency, visit window and status. Customer details stay private. No raw audio is stored.</p>
         </aside>
       </div>
     </main>
