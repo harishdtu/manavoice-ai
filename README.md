@@ -18,7 +18,7 @@ ManaVoice AI turns a spoken home-repair request into a reviewed, persisted techn
 - Neon PostgreSQL persistence with a non-destructive `CREATE TABLE IF NOT EXISTS` schema.
 - Dashboard ticket reads and status updates require `DASHBOARD_PASSWORD`; unset configuration fails closed.
 - Deterministic conversation and existing confirmation validation are retained.
-- Tests: 17/17 passed, including live Neon create/read/update/idempotency checks.
+- Tests: 32/32 passed, including live Neon create/read/update/idempotency checks.
 - ESLint and production build passed.
 - Dashboard API returned HTTP 401 without password and retrieved data with password.
 - Real microphone and real-user tests remain PENDING.
@@ -66,3 +66,11 @@ No raw audio is stored. Cancellation creates no ticket. No WhatsApp message is s
 The technician dashboard requires a password; the public ticket API rejects unauthenticated access.
 
 **Real-user status:** PENDING until a real participant completes [the testing protocol](docs/user-testing.md).
+
+## Conversation regression
+
+The reported ceiling-fan conversation looped between category and locality. Replaying all seven turns against eae8cb2 preserved electrical but missed the short name, extra symptom and unfamiliar town. The extractor accepted short names only during greeting, kept only the first description and used a city list (lib/conversation.ts lines 22, 32 and 35). Automatic listening also reused callbacks holding older drafts (app/page.tsx lines 78, 166 and 227–234). The extractor replay alone did not reproduce the alternating prompts.
+
+Speech and preview edits now share current state. The next missing field guides extraction, symptoms accumulate, and only one final result per listening session is accepted. Edits invalidate the current review. The replay now asks for urgency, then visit time before confirmation.
+
+All 32 automated tests passed, including three live Neon checks. ESLint and the production build passed. Post-fix microphone testing and other-person testing remain PENDING.

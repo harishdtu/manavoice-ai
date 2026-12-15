@@ -9,4 +9,10 @@
 - Prompt-injection text was initially interpreted as urgency; extraction now rejects prompt-injection instructions before field parsing.
 - Gas smell was not initially covered by the safety-detail regex; it was added.
 
-No real participant, deployment, or microphone failure has been observed yet.
+## Conversation regression
+
+The reported ceiling-fan conversation looped between category and locality. Replaying all seven turns against eae8cb2 preserved electrical but missed the short name, extra symptom and unfamiliar town. The extractor accepted short names only during greeting, kept only the first description and used a city list (lib/conversation.ts lines 22, 32 and 35). Automatic listening also reused callbacks holding older drafts (app/page.tsx lines 78, 166 and 227–234). The extractor replay alone did not reproduce the alternating prompts.
+
+Speech and preview edits now share current state. The next missing field guides extraction, symptoms accumulate, and only one final result per listening session is accepted. Edits invalidate the current review. The replay now asks for urgency, then visit time before confirmation.
+
+All 32 automated tests passed, including three live Neon checks. ESLint and the production build passed. Post-fix microphone testing and other-person testing remain PENDING.

@@ -10,8 +10,16 @@ Live demo: https://manavoice-ai.vercel.app/
 
 Public repository: https://github.com/harishdtu/manavoice-ai
 
-The automated suite passed 17/17 tests, including live Neon create/read/update/idempotency checks; lint and production build passed. The dashboard API rejects unauthenticated access. Real microphone testing and participant feedback remain PENDING.
+The automated suite passed 32/32 tests, including live Neon create/read/update/idempotency checks; lint and production build passed. The dashboard API rejects unauthenticated access. Real microphone testing and participant feedback remain PENDING.
 
 With one more week, I would add stronger provider-backed multilingual speech, technician accounts and roles, notifications, and more reliable interruption handling.
 
 Tools used: Next.js, TypeScript, Tailwind CSS, Zod, browser Web Speech, browser SpeechSynthesis, Vitest, Neon PostgreSQL, and Copilot assistance. No Gemini LLM call is used.
+
+## Conversation regression
+
+The reported ceiling-fan conversation looped between category and locality. Replaying all seven turns against eae8cb2 preserved electrical but missed the short name, extra symptom and unfamiliar town. The extractor accepted short names only during greeting, kept only the first description and used a city list (lib/conversation.ts lines 22, 32 and 35). Automatic listening also reused callbacks holding older drafts (app/page.tsx lines 78, 166 and 227–234). The extractor replay alone did not reproduce the alternating prompts.
+
+Speech and preview edits now share current state. The next missing field guides extraction, symptoms accumulate, and only one final result per listening session is accepted. Edits invalidate the current review. The replay now asks for urgency, then visit time before confirmation.
+
+All 32 automated tests passed, including three live Neon checks. ESLint and the production build passed. Post-fix microphone testing and other-person testing remain PENDING.
